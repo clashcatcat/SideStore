@@ -45,3 +45,5 @@ Please see [CONTRIBUTING.md](./CONTRIBUTING.md)
 ## Licensing
 
 This project is licensed under the **AGPLv3 license**.
+
+<!-- nightly build trigger -->
