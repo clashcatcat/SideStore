@@ -368,7 +368,7 @@ public extension InstalledApp
     class func activeAppsFetchRequest() -> NSFetchRequest<InstalledApp>
     {
         let fetchRequest = InstalledApp.fetchRequest() as NSFetchRequest<InstalledApp>
-        fetchRequest.predicate = NSPredicate(format: "%K == YES", #keyPath(InstalledApp.isActive))
+        // Fork: app limit disabled, every installed app counts as active.
         debugLog("Active Apps Fetch Request: \(String(describing: fetchRequest.predicate))")
         return fetchRequest
     }
@@ -389,8 +389,7 @@ public extension InstalledApp
     
     class func fetchAppsForRefreshingAll(in context: NSManagedObjectContext) -> [InstalledApp]
     {
-        let predicate = NSPredicate(format: "(%K == YES AND %K != %@) AND (%K == nil OR %K == NO OR %K == YES)",
-                                    #keyPath(InstalledApp.isActive),
+        let predicate = NSPredicate(format: "(%K != %@) AND (%K == nil OR %K == NO OR %K == YES)",
                                     #keyPath(InstalledApp.bundleIdentifier), StoreApp.altstoreAppID,
                                     #keyPath(InstalledApp.storeApp),
                                     #keyPath(InstalledApp.storeApp.isPledgeRequired),

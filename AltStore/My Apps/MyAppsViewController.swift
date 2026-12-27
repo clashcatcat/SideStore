@@ -553,7 +553,7 @@ private extension MyAppsViewController
     {
         let fetchRequest = InstalledApp.fetchRequest() as NSFetchRequest<InstalledApp>
         fetchRequest.relationshipKeyPathsForPrefetching = [#keyPath(InstalledApp.storeApp)]
-        fetchRequest.predicate = NSPredicate(format: "%K == NO", #keyPath(InstalledApp.isActive))
+        fetchRequest.predicate = NSPredicate(value: false) // Fork: no inactive apps, limit disabled.
         fetchRequest.sortDescriptors = [NSSortDescriptor(keyPath: \InstalledApp.expirationDate, ascending: true),
                                         NSSortDescriptor(keyPath: \InstalledApp.refreshedDate, ascending: false),
                                         NSSortDescriptor(keyPath: \InstalledApp.name, ascending: true)]

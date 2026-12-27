@@ -172,7 +172,8 @@ public extension UserDefaults
         set { self.set(newValue, forKey: #function) }
     }
     @objc var isAppLimitDisabled: Bool {
-        get { self.bool(forKey: #function) }
+        // Fork: 3-app limit always disabled (lara removes installd marker on-device).
+        get { true }
         set { self.set(newValue, forKey: #function) }
     }
     @objc var isRotateLogsOnStartupEnabled: Bool {
@@ -596,12 +597,6 @@ public extension UserDefaults
         
         UserDefaults.standard.register(defaults: defaults)
         
-        // MDC is unsupported and spareRestore is patched
-        if !isMacDirtyCowSupported && ProcessInfo().sparseRestorePatched
-        {
-            // Disable isAppLimitDisabled if running iOS version that doesn't support MacDirtyCow.
-            UserDefaults.standard.isAppLimitDisabled = false
-        }
     }
     
     static func enableGlobalLogging() {
