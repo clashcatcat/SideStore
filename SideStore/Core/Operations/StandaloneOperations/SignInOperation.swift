@@ -19,11 +19,12 @@ struct SignInResult {
 
 final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext, SignInResult>, @unchecked Sendable {
     
-    /// Apple refuses some newly provisioned anisette identities with this code. The answer for a given
-    /// identity never changes, whatever the credentials, so only a new identity can help.
+    /// Apple refuses some newly provisioned anisette identities with these codes (-29004: identity
+    /// refused; -20970: anisette provisioning failed). The answer for a given identity never
+    /// changes, whatever the credentials, so only a new identity can help.
     /// (Ported from SideStore/SideStore PR #1842, retry budget raised 3 -> 20: refusal rate was
     /// ~11/12 in Dec 2026, so 3 resets succeed only ~23% of the time; 20 resets ~83%.)
-    private static let anisetteIdentityRefusedCode = -29004
+    private static let anisetteIdentityRefusedCodes: Set<Int> = [-29004, -20970]
     private static let maxAnisetteIdentityResets = 20
     
     private var appleIDEmailAddress: String?
@@ -162,7 +163,7 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
                       resets < Self.maxAnisetteIdentityResets else { throw error }
                 if self.isCancelled { throw OperationError.cancelled }
                 resets += 1
-                self.debugLog("[SignInOperation] Apple refused the anisette identity (-29004), trying a new one (\(resets)/\(Self.maxAnisetteIdentityResets))...")
+                self.debugLog("[SignInOperation] Apple refused the anisette identity, trying a new one (\(resets)/\(Self.maxAnisetteIdentityResets))...")
                 AnisetteConfigManager.shared.resetIdentity()
                 try await Task.sleep(nanoseconds: 500_000_000)
             }
@@ -170,12 +171,13 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
     }
     
     private static func isAnisetteIdentityRefused(_ error: Error) -> Bool {
-        if case ALTServerError.underlyingError(code: anisetteIdentityRefusedCode, message: _) = error {
+        if case ALTServerError.underlyingError(code: let code, message: _) = error,
+           anisetteIdentityRefusedCodes.contains(code) {
             return true
         }
         let nsError = error as NSError
-        return nsError.code == anisetteIdentityRefusedCode
-            || nsError.localizedDescription.contains("(\(anisetteIdentityRefusedCode))")
+        return anisetteIdentityRefusedCodes.contains(nsError.code)
+            || anisetteIdentityRefusedCodes.contains { nsError.localizedDescription.contains("(\($0))") }
     }
     
     private func signIn(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
