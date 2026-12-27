@@ -19,13 +19,14 @@ struct SignInResult {
 
 final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext, SignInResult>, @unchecked Sendable {
     
-    /// Apple refuses some newly provisioned anisette identities with these codes (-29004: identity
-    /// refused; -20970: anisette provisioning failed). The answer for a given identity never
-    /// changes, whatever the credentials, so only a new identity can help.
-    /// (Ported from SideStore/SideStore PR #1842, retry budget raised 3 -> 20: refusal rate was
-    /// ~11/12 in Dec 2026, so 3 resets succeed only ~23% of the time; 20 resets ~83%.)
-    private static let anisetteIdentityRefusedCodes: Set<Int> = [-29004, -20970]
-    private static let maxAnisetteIdentityResets = 20
+    /// Apple refuses some newly provisioned anisette identities with -29004. The answer for a
+    /// given identity never changes, whatever the credentials, so only a new identity can help.
+    /// (-20970 is not identity refusal: since 2026-12-25 it means the GrandSlam request didn't
+    /// name the client app, fixed by headers in SideSign; retrying identities can't help.)
+    /// (Ported from SideStore/SideStore PR #1842, retry budget raised 3 -> 40: refusal rate was
+    /// ~30/31 in late Dec 2026, so 20 resets succeed only ~48% of the time; 40 resets ~73%.)
+    private static let anisetteIdentityRefusedCodes: Set<Int> = [-29004]
+    private static let maxAnisetteIdentityResets = 40
     
     private var appleIDEmailAddress: String?
     private var requiresPostAuthFlow = false
