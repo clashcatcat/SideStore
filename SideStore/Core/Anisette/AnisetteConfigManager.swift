@@ -55,6 +55,36 @@ public actor AnisetteConfigManager {
         get { Keychain.shared.adiPb }
         set { Keychain.shared.adiPb = newValue }
     }
+
+    /// Serial number the current identity was provisioned with, if any.
+    public nonisolated var anisetteSerialNumber: String? {
+        get { Keychain.shared.anisetteSerialNumber }
+        set { Keychain.shared.anisetteSerialNumber = newValue }
+    }
+
+    /// Placeholder serial new identities are provisioned with. Since ~2026-12-20
+    /// Apple refuses most identities made without one at sign-in (-29004);
+    /// measured by SideInstaller 2026-12-28: 30/30 with, 4/105 without. Sending
+    /// it at sign-in only changes nothing, and an identity made without one must
+    /// keep signing in without one or Apple may refuse it as another device
+    /// (-22410). Same value iLoader/SideInstaller send; no real Mac's.
+    public static let provisioningSerialNumber = "C02000000000"
+
+    /// How many identities provisioned with the placeholder Apple may refuse in
+    /// one sign-in before new ones are made without it. Every sideloader sends
+    /// the same one, so Apple can stop taking it; then the old odds are better.
+    private static let maxProvisioningSerialRefusals = 2
+    private var provisioningSerialRefusals = 0
+
+    /// Whether the next new identity should be provisioned with the placeholder.
+    public func shouldProvisionWithSerialNumber() -> Bool {
+        provisioningSerialRefusals < Self.maxProvisioningSerialRefusals
+    }
+
+    /// Records that Apple refused an identity provisioned with the placeholder.
+    public func noteProvisioningSerialRefused() {
+        provisioningSerialRefusals += 1
+    }
     
     public func resolveDeviceIdentifier() -> UUID {
         if let storedId = anisetteIdentifier, !storedId.isEmpty {
@@ -77,6 +107,7 @@ public actor AnisetteConfigManager {
     public nonisolated func resetIdentity() {
         anisetteAdiBlob = nil
         anisetteIdentifier = nil
+        anisetteSerialNumber = nil
         AnisetteDataManager.shared.clearCache()
     }
     
@@ -146,11 +177,11 @@ public actor AnisetteConfigManager {
         let resolvedLocale       = (udLocale?.isEmpty == false ? udLocale : fileConfig?.customLocale)
         let resolvedTimeZone     = (udTimeZone?.isEmpty == false ? udTimeZone : fileConfig?.customTimeZone)
         let resolvedXcode        = (udXcodeVersion?.isEmpty == false ? udXcodeVersion : fileConfig?.customXcodeVersion)
-        // Since ~2026-12-20 Apple refuses most new anisette identities provisioned
-        // without a serial number (error -29004). Default to a placeholder serial
-        // so provisioning passes on the first try; a user-set serial still wins.
-        // (Same approach as SideInstaller 2.7.3 / iLoader.)
-        let resolvedSerialNumber = (udSerialNumber?.isEmpty == false ? udSerialNumber : fileConfig?.customSerialNumber) ?? "C02000000000"
+        // A user-set serial wins. Otherwise report the one the current identity
+        // was provisioned with; an identity made without one keeps none. The
+        // placeholder is only assigned when a new identity is provisioned
+        // (see makeRequestHeaders).
+        let resolvedSerialNumber = (udSerialNumber?.isEmpty == false ? udSerialNumber : fileConfig?.customSerialNumber) ?? anisetteSerialNumber
         let resolvedRoutingInfo  = (udRoutingInfo?.isEmpty == false ? udRoutingInfo : fileConfig?.customRoutingInfo)
 
         return AnisetteConfig(
@@ -167,7 +198,16 @@ public actor AnisetteConfigManager {
     }
 
     public func makeRequestHeaders() -> AnisetteRequestHeaders {
-        let config = loadConfig()
+        var config = loadConfig()
+        // No identity yet (fresh install or just reset): this fetch provisions
+        // a new one, so give it the placeholder serial and remember it, so
+        // sign-in later reports the same device it was made as.
+        if (anisetteAdiBlob?.isEmpty ?? true),
+           (config.customSerialNumber?.isEmpty ?? true),
+           shouldProvisionWithSerialNumber() {
+            config.customSerialNumber = Self.provisioningSerialNumber
+            anisetteSerialNumber = Self.provisioningSerialNumber
+        }
         return AnisetteRequestHeaders().with {
             $0.clientInfo = config.clientInfo.isEmpty ? AppConstants.Anisette.defaultClientInfo : config.clientInfo
             $0.userAgent  = config.userAgent.isEmpty ? AppConstants.Anisette.defaultUserAgent : config.userAgent

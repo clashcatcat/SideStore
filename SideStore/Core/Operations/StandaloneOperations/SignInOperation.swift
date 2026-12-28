@@ -165,6 +165,9 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
                 if self.isCancelled { throw OperationError.cancelled }
                 resets += 1
                 self.debugLog("[SignInOperation] Apple refused the anisette identity, trying a new one (\(resets)/\(Self.maxAnisetteIdentityResets))...")
+                if AnisetteConfigManager.shared.anisetteSerialNumber == AnisetteConfigManager.provisioningSerialNumber {
+                    await AnisetteConfigManager.shared.noteProvisioningSerialRefused()
+                }
                 AnisetteConfigManager.shared.resetIdentity()
                 try await Task.sleep(nanoseconds: 500_000_000)
             }
