@@ -68,8 +68,11 @@ public enum AppConstants {
         public static let defaultODAMetadataURL       = URL(string: "https://zzz.haus/oda.json")!
         public static var defaultODAMetadataURLString: String { defaultODAMetadataURL.absoluteString }
 
-        // Proxied from upstream SideSign
-        public static let defaultClientInfo           = Constants.Anisette.defaultClientInfo
+        // AnisetteKit's defaultClientInfo spelled the system "macOS"
+        // (<MacBookPro18,3> <macOS;26.6;25F84>); since 2026-11-20 Apple's
+        // edge answers that spelling with HTTP 503 at sign-in, so report the
+        // same Mac as "Mac OS X" (SideInstaller 2.7.2+ handoff does the same).
+        public static let defaultClientInfo           = "<MacBookPro18,3> <Mac OS X;26.6;25F84> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
         public static let defaultUserAgent            = Constants.Anisette.defaultUserAgent
 
         public enum URLs {

@@ -124,23 +124,64 @@ public actor AnisetteConfigManager {
     /// placeholder: Apple answers sign-ins sending it with -20970 since
     /// 2027-01-01, so reusing it can never get in. The next anisette fetch
     /// provisions a new identity with `provisioningSerialNumber`; Apple may
-    /// ask for a verification code again. A serial set by hand is left alone
-    /// (the user's choice, even if it's the retired one), as is an identity
-    /// made without one or with the current placeholder. Only call this for a
-    /// full sign-in: a saved token keeps the identity it was issued to.
+    /// ask for a verification code again. The retired number set by hand (in
+    /// settings or the config file, as older guides had people save it) is
+    /// rewritten to the current placeholder and the identity discarded too,
+    /// as SideInstaller 2.7.5 does when handing SideStore its settings; any
+    /// other hand-set serial is left alone, as is an identity made without
+    /// one or with the current placeholder. Only call this for a full
+    /// sign-in: a saved token keeps the identity it was issued to.
     /// Returns whether an identity was discarded.
     @discardableResult
     public nonisolated func discardRetiredSerialIdentityForSignIn() -> Bool {
-        guard anisetteSerialNumber == Self.retiredSerialNumber else { return false }
-        let userSetSerial = UserDefaults.standard.customAnisetteSerialNumber
-        if let userSetSerial, !userSetSerial.isEmpty { return false }
-        if let data = try? Data(contentsOf: configFileURL),
-           let fileConfig = try? Foundation.JSONDecoder().decode(AnisetteConfig.self, from: data),
-           let fileSerial = fileConfig.customSerialNumber, !fileSerial.isEmpty {
-            return false
+        let ud = UserDefaults.standard
+        let fileConfig: AnisetteConfig? = {
+            guard let data = try? Data(contentsOf: configFileURL),
+                  let config = try? Foundation.JSONDecoder().decode(AnisetteConfig.self, from: data) else {
+                return nil
+            }
+            return config
+        }()
+        let userSetSerial = (ud.customAnisetteSerialNumber?.isEmpty == false
+            ? ud.customAnisetteSerialNumber : fileConfig?.customSerialNumber)
+        if userSetSerial == Self.retiredSerialNumber {
+            if ud.customAnisetteSerialNumber == Self.retiredSerialNumber {
+                ud.customAnisetteSerialNumber = Self.provisioningSerialNumber
+            }
+            if var fileConfig, fileConfig.customSerialNumber == Self.retiredSerialNumber {
+                fileConfig.customSerialNumber = Self.provisioningSerialNumber
+                let encoder = Foundation.JSONEncoder()
+                encoder.outputFormatting = .prettyPrinted
+                if let data = try? encoder.encode(fileConfig) {
+                    try? data.write(to: configFileURL, options: .atomic)
+                }
+            }
+            resetIdentity()
+            return true
         }
+        if let userSetSerial, !userSetSerial.isEmpty { return false }
+        guard anisetteSerialNumber == Self.retiredSerialNumber else { return false }
         resetIdentity()
         return true
+    }
+
+    /// Client info Apple still lets sign in: a Mac spelled "Mac OS X" (the
+    /// "macOS" spelling gets HTTP 503 since 2026-11-20) on 10.13 or later
+    /// (older gets -23782 for some accounts). Anything else is reported as
+    /// the current default Mac instead. Ported from SideInstaller's
+    /// `keepsClientInfo`.
+    static func normalizedClientInfo(_ saved: String) -> String {
+        let respelled = saved.replacingOccurrences(of: "<macOS;", with: "<Mac OS X;")
+        guard let marker = respelled.range(of: "<Mac OS X;") else {
+            return AppConstants.Anisette.defaultClientInfo
+        }
+        let version = respelled[marker.upperBound...].prefix { $0 != ";" && $0 != ">" }
+        let parts = version.split(separator: ".").map { Int($0.trimmingCharacters(in: .whitespaces)) }
+        guard let major = parts.first ?? nil else {
+            return AppConstants.Anisette.defaultClientInfo
+        }
+        let minor = parts.count > 1 ? (parts[1] ?? 0) : 0
+        return (major, minor) >= (10, 13) ? respelled : AppConstants.Anisette.defaultClientInfo
     }
     
     private nonisolated var configFileURL: URL {
@@ -202,7 +243,11 @@ public actor AnisetteConfigManager {
             return config
         }()
 
-        let resolvedClientInfo   = (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? AppConstants.Anisette.defaultClientInfo
+        // A saved client info Apple no longer accepts (the "macOS" spelling,
+        // a pre-10.13 Mac, a non-Mac) is reported as the current default Mac.
+        let resolvedClientInfo   = Self.normalizedClientInfo(
+            (udClientInfo?.isEmpty == false ? udClientInfo : fileConfig?.clientInfo) ?? AppConstants.Anisette.defaultClientInfo
+        )
         let resolvedUserAgent    = (udUserAgent?.isEmpty == false ? udUserAgent : fileConfig?.userAgent) ?? AppConstants.Anisette.defaultUserAgent
         let resolvedDeviceID     = (udDeviceID?.isEmpty == false ? udDeviceID : fileConfig?.customDeviceID)
         let resolvedLocalUserID  = (udLocalUserID?.isEmpty == false ? udLocalUserID : fileConfig?.customLocalUserID)
