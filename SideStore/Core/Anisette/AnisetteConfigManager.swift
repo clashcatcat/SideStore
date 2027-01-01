@@ -64,11 +64,20 @@ public actor AnisetteConfigManager {
 
     /// Placeholder serial new identities are provisioned with. Since ~2026-12-20
     /// Apple refuses most identities made without one at sign-in (-29004);
-    /// measured by SideInstaller 2026-12-28: 30/30 with, 4/105 without. Sending
-    /// it at sign-in only changes nothing, and an identity made without one must
-    /// keep signing in without one or Apple may refuse it as another device
-    /// (-22410). Same value iLoader/SideInstaller send; no real Mac's.
-    public static let provisioningSerialNumber = "C02000000000"
+    /// measured by SideInstaller 2026-12-28: 30/30 with the previous value
+    /// (`retiredSerialNumber`), 4/105 without. Since 2027-01-01 Apple answers
+    /// every sign-in sending that value with -20970, whatever the address, so
+    /// new identities use this one instead (iLoader 2.4.9 / SideInstaller
+    /// 2.7.5). Sending it at sign-in only changes nothing, and an identity made
+    /// without one must keep signing in without one or Apple may refuse it as
+    /// another device (-22410). Same value iLoader/SideInstaller send; no real
+    /// Mac's.
+    public static let provisioningSerialNumber = "C02000010000"
+
+    /// The placeholder used until 2027-01-01. Apple now refuses it at sign-in
+    /// with -20970, so an identity provisioned with it must be replaced before
+    /// a full sign-in (see `discardRetiredSerialIdentityForSignIn`).
+    public static let retiredSerialNumber = "C02000000000"
 
     /// How many identities provisioned with the placeholder Apple may refuse in
     /// one sign-in before new ones are made without it. Every sideloader sends
@@ -109,6 +118,29 @@ public actor AnisetteConfigManager {
         anisetteIdentifier = nil
         anisetteSerialNumber = nil
         AnisetteDataManager.shared.clearCache()
+    }
+
+    /// Before a full sign-in, forgets an identity provisioned with the retired
+    /// placeholder: Apple answers sign-ins sending it with -20970 since
+    /// 2027-01-01, so reusing it can never get in. The next anisette fetch
+    /// provisions a new identity with `provisioningSerialNumber`; Apple may
+    /// ask for a verification code again. A serial set by hand is left alone
+    /// (the user's choice, even if it's the retired one), as is an identity
+    /// made without one or with the current placeholder. Only call this for a
+    /// full sign-in: a saved token keeps the identity it was issued to.
+    /// Returns whether an identity was discarded.
+    @discardableResult
+    public nonisolated func discardRetiredSerialIdentityForSignIn() -> Bool {
+        guard anisetteSerialNumber == Self.retiredSerialNumber else { return false }
+        let userSetSerial = UserDefaults.standard.customAnisetteSerialNumber
+        if let userSetSerial, !userSetSerial.isEmpty { return false }
+        if let data = try? Data(contentsOf: configFileURL),
+           let fileConfig = try? Foundation.JSONDecoder().decode(AnisetteConfig.self, from: data),
+           let fileSerial = fileConfig.customSerialNumber, !fileSerial.isEmpty {
+            return false
+        }
+        resetIdentity()
+        return true
     }
     
     private nonisolated var configFileURL: URL {

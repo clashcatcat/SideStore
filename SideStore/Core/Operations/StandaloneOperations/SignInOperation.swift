@@ -155,6 +155,13 @@ final class SignInOperation: BaseStandaloneOperation<StandaloneOperationContext,
     /// Credentials are reused across attempts; the verification-code handler is only invoked
     /// if Apple actually reaches the 2FA step, which a refused identity never does.
     private func signInReplacingRefusedIdentity(appleID: String, password: String) async throws -> (ALTAccount, ALTAppleAPISession) {
+        // An identity made with the retired placeholder serial gets -20970
+        // since 2027-01-01 and can never sign in; replace it up front instead
+        // of burning an attempt on it (-20970 isn't in the retry set below,
+        // as it also means a mistyped address).
+        if AnisetteConfigManager.shared.discardRetiredSerialIdentityForSignIn() {
+            self.debugLog("[SignInOperation] Discarded anisette identity made with the retired serial number; a new one will be provisioned.")
+        }
         var resets = 0
         while true {
             do {
